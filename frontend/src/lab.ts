@@ -19,6 +19,7 @@ export interface Session {
   title: string
   runs: Run[]
   model: string
+  remoteModelId?: string
   plan: boolean
   manualSkill: boolean
   remoteSkillId?: string

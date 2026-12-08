@@ -34,3 +34,10 @@ java -jar backend/target/ratehelper-backend-0.1.0-SNAPSHOT.jar
 AgentScope 对话需要支持工具调用的模型。设置 `RATEHELPER_BANK_QUOTE_URL` 为银行挂牌价 HTTP 接口（完整路径，查询参数由服务端拼接），并在当前工作区启用银行插件。接口使用 [挂牌价响应契约](../frontend/README.md#spring-boot-接入)。汇率演练工作区默认启用，其他工作区默认停用。计划模式在本地演练链路中提供。
 
 AgentScope 模式下通过配置台上传 Skill ZIP，选择后发送消息。每个工作区有一个安装槽位，登记保存在工作区根目录的 `.ratehelper` 子目录下。手动停用清除选择，历史追踪仍保留使用记录。
+
+
+### 工作区模型配置
+
+在 AgentScope 页面打开「配置台 → 模型」，编辑默认或备用配置，测试连接后保存。选择「设为当前模型」，同一会话下一轮会使用该配置。原有环境变量可提供默认模型。当前工作区文件位于 `~/RateHelper/workspaces/.ratehelper/model-config/<工作区ID>-<模型槽位>.json`，可用 `RATEHELPER_WORKSPACE_ROOT` 调整根目录。凭据文件依靠本机 POSIX 权限保护，目录权限为 700，文件权限为 600。输入留空可保留同一地址的 Key，更换地址需重新填写。
+
+连接测试和聊天受同一个 `RATEHELPER_MODEL_ENABLED` 开关控制，默认关闭。测试只向所配置的模型发一条短消息。浏览器只保存会话选中的模型 ID，模型列表和追踪不返回 API Key。

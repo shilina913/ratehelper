@@ -52,3 +52,5 @@ GET /api/quotes?baseCurrency=JPY&quoteCurrency=CNY&rateType=CASH_SELL
 设置后端 `RATEHELPER_MODEL_ENABLED=true` 并完成模型配置后，以 `VITE_CHAT_MODE=agentscope pnpm dev` 启动前端。发送消息会调用 `POST /api/chat`，由 Spring Boot 加载工作区指令并经 AgentScope Java 请求模型。默认仍可启动本地演练。
 
 在 AgentScope 模式下，通过配置台的 Skills 页上传样例 ZIP，再在输入区手动指定。查价须在后端配置 `RATEHELPER_BANK_QUOTE_URL` 并启用当前工作区的银行插件。
+
+配置台的模型页支持默认和备用两个配置。测试连接成功后保存，再点「设为当前模型」。运行追踪会显示实际使用的模型名称和槽位。本地演练继续提供模拟连接，AgentScope 模式则调用已开启的后端模型服务。

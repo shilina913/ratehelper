@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import Icon from './Icon.vue'
+import ModelPanel from './ModelPanel.vue'
+import type { ModelInfo } from './remoteModels'
 import { demoQuote, interpret, toQuery, type Currency, type RateType } from './agent'
 import { currencies, labels } from './agent'
 import DirectoryPanel from './DirectoryPanel.vue'
@@ -8,8 +10,8 @@ import { type Session, type Workspace } from './lab'
 import { readSkillZip } from './skill'
 import { setRemoteSetting, uploadRemoteSkill, type WorkspaceSettings } from './remoteSkills'
 
-const props = defineProps<{ workspace: Workspace; session: Session; compact: () => string; chatMode: boolean; settings?: WorkspaceSettings; settingsError: string }>()
-const emit = defineEmits<{ workspace: [id: string]; session: [id: number]; changed: []; 'new-session': []; settings: [id: string, settings: WorkspaceSettings] }>()
+const props = defineProps<{ workspace: Workspace; session: Session; compact: () => string; chatMode: boolean; settings?: WorkspaceSettings; settingsError: string; remoteModels: ModelInfo[]; modelsError: string }>()
+const emit = defineEmits<{ workspace: [id: string]; session: [id: number]; changed: []; 'new-session': []; settings: [id: string, settings: WorkspaceSettings]; model: [id: string]; modelSaved: [workspace: string, model: ModelInfo] }>()
 const tabs = { workspace: 'Workspace', skill: 'Skills', plugin: 'API 插件', model: '模型', context: '上下文', review: '回放评测' }
 type Tab = keyof typeof tabs
 const tab = ref<Tab>('workspace')
@@ -220,6 +222,10 @@ async function review() {
         </template>
       </template>
       <template v-else-if="tab === 'model'">
+        <ModelPanel v-if="chatMode && showDirectory" :key="workspace.id" :workspace="workspace" :models="remoteModels"
+          :selected="session.remoteModelId ?? 'balanced'" :error="modelsError"
+          @select="emit('model', $event)" @saved="(id, model) => emit('modelSaved', id, model)" />
+        <template v-else-if="!chatMode">
         <h3>配置模型</h3><p>演练支持测试地址 mock://model。测试 Key 仅记录填写状态。</p>
         <div class="fields">
           <label class="field">正在编辑<select :value="draftModel.id" @change="selectModel(($event.target as HTMLSelectElement).value)">
@@ -234,6 +240,7 @@ async function review() {
           <button class="ghost" @click="loadFeedback = draftModel.url === 'mock://model' && draftModel.name.trim() && (draftModel.configured || key.trim()) ? '模拟连接通过。' : '模拟连接失败，请核对配置。'">测试连接</button>
           <button class="ghost" @click="emit('changed'); session.model = draftModel.id; loadFeedback = '已切换当前会话模型。'">设为当前模型</button>
         </div>
+        </template>
       </template>
       <template v-else-if="tab === 'context'">
         <h3>观察长对话如何继续</h3><p>上下文用量为本地演练估算。压缩保留查询条件和历史消息。</p>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { sendChat } from './chat'
+import { loadModels, type ModelInfo } from './remoteModels'
 import { loadSettings, type WorkspaceSettings } from './remoteSkills'
 import { currentContext } from './workspaces'
 import HeroArt from './HeroArt.vue'
@@ -75,6 +76,36 @@ watch(workspace, async (space) => {
   }
 }, { immediate: true })
 
+const remoteModels = ref<ModelInfo[]>([])
+const modelsError = ref('')
+let modelLoadVersion = 0
+
+watch(workspace, async (space) => {
+  if (!chatMode) return
+  const version = ++modelLoadVersion
+  remoteModels.value = []
+  modelsError.value = ''
+  try {
+    const result = await loadModels(space)
+    if (version === modelLoadVersion) remoteModels.value = result
+  } catch (error) {
+    if (version === modelLoadVersion)
+      modelsError.value = error instanceof Error ? error.message : '无法加载模型配置。'
+  }
+}, { immediate: true })
+
+function updateModel(id: string, model: ModelInfo) {
+  if (workspace.value.id === id) {
+    modelLoadVersion++
+    remoteModels.value = remoteModels.value.map(item => item.id === model.id ? model : item)
+  }
+}
+
+function selectRemoteModel(id: string) {
+  if (active.value || !remoteModels.value.some(model => model.id === id && model.hasKey && model.name)) return
+  session.value.remoteModelId = id
+}
+
 function invalidate() {
   for (const run of session.value.runs) {
     if (run.status === '待确认') {
@@ -146,7 +177,7 @@ async function submit(message = prompt.value, plan = false) {
   try {
     if (chatMode) {
       run.events.push({ title: '后端对话', body: 'Spring Boot · AgentScope Java' })
-      const reply = await sendChat(space, chat.id, text, reading.signal, chat.remoteSkillId)
+      const reply = await sendChat(space, chat.id, text, reading.signal, chat.remoteSkillId, chat.remoteModelId)
       run.prefix = reply.prefix
       if (reply.skill) run.events.push({ title: 'Skills 已加载', body: reply.skill.name, data: reply.skill })
       run.bankQuotes = reply.lookups.flatMap(result => result.quote ? [result.quote] : [])
@@ -157,7 +188,7 @@ async function submit(message = prompt.value, plan = false) {
       }
       run.answer = reply.answer
       run.status = '已完成'
-      run.events.push({ title: '模型已回复', body: reply.model, data: { 资料路径: reply.document } })
+      run.events.push({ title: '模型已回复', body: reply.model, data: { 模型标识: reply.modelId, 资料路径: reply.document } })
       return
     }
     const context = await currentContext(space)
@@ -394,7 +425,14 @@ function enter(event: KeyboardEvent) {
           <label for="prompt" class="sr">请输入消息</label>
           <textarea id="prompt" ref="input" v-model="prompt" rows="2" maxlength="2000" placeholder="输入你的问题，例如：现在美元现汇卖出多少钱？" @keydown.enter="enter" />
           <div class="composer-tools">
-            <span v-if="chatMode" class="bar-btn">后端模型 · AgentScope</span>
+            <select v-if="chatMode" class="bar-btn" aria-label="会话模型" :value="session.remoteModelId ?? 'balanced'"
+              :disabled="!!active || !remoteModels.length"
+              @change="selectRemoteModel(($event.target as HTMLSelectElement).value)">
+              <option v-if="!remoteModels.length" value="balanced">后端模型 · AgentScope</option>
+              <option v-for="model in remoteModels" :key="model.id" :value="model.id" :disabled="!model.hasKey || !model.name">
+                {{ model.name || (model.id === 'balanced' ? '默认模型未配置' : '备用模型未配置') }}
+              </option>
+            </select>
             <select v-else v-model="session.model" class="bar-btn" aria-label="会话模型" :disabled="!!active" @change="invalidate">
               <option v-for="model in workspace.models" :key="model.id" :value="model.id">{{ model.name }}</option>
             </select>
@@ -437,6 +475,6 @@ function enter(event: KeyboardEvent) {
       </div>
     </aside>
   </div>
-  <ConfigPanel ref="config" :workspace="workspace" :session="session" :compact="compact" :chat-mode="chatMode" :settings="workspaceSettings" :settings-error="settingsError" @settings="updateSettings"
+  <ConfigPanel ref="config" :workspace="workspace" :session="session" :compact="compact" :chat-mode="chatMode" :settings="workspaceSettings" :settings-error="settingsError" @settings="updateSettings" :remote-models="remoteModels" :models-error="modelsError" @model="selectRemoteModel" @model-saved="updateModel"
     @workspace="chooseWorkspace" @session="chooseSession" @new-session="createSession" @changed="invalidate" />
 </template>
