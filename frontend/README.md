@@ -46,3 +46,7 @@ GET /api/quotes?baseCurrency=JPY&quoteCurrency=CNY&rateType=CASH_SELL
 演练模式识别单独一行的「回复前缀：柜面参考」。输入「查看 Agent.md」或「查看 docs/说明.md」可按相对路径读取当前目录的文本。运行追踪展示本轮指令及引用路径。任意自然语言指令的模型执行留待模型接入。
 
 内置工作区和手动导入的目录快照只在浏览器中编辑，快照需要重新导入才能更新。各目录的会话、配置与追踪保存在当前浏览器来源中。通过原工作区列表项回看历史。
+
+## 通过 AgentScope 发送对话
+
+完成后端模型环境变量配置后，以 `VITE_CHAT_MODE=agentscope pnpm dev` 启动前端。发送消息会调用 `POST /api/chat`，由 Spring Boot 加载工作区指令并经 AgentScope Java 请求模型。默认仍可启动本地演练。

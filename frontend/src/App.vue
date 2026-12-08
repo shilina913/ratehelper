@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
+import { sendChat } from './chat'
 import { currentContext } from './workspaces'
 import HeroArt from './HeroArt.vue'
 import Icon from './Icon.vue'
@@ -18,6 +19,7 @@ const suggestions = [
   { title: '模型与 Skill', body: '记录本轮使用的模型和 Skill。' },
   { title: '插件校验与调用', body: '展示查询条件、返回和异常。' },
 ]
+const chatMode = import.meta.env.VITE_CHAT_MODE === 'agentscope'
 const apiMode = import.meta.env.VITE_QUOTE_MODE === 'api'
 const workspace = computed(() => lab.workspaces.find(space => space.id === lab.selected)!)
 const session = computed(() => workspace.value.sessions.find(chat => chat.id === workspace.value.selected)!)
@@ -111,6 +113,14 @@ async function submit(message = prompt.value, plan = false) {
   active.value = reading
   scrollToLatest()
   try {
+    if (chatMode) {
+      run.events.push({ title: '后端对话', body: 'Spring Boot · AgentScope Java' })
+      const reply = await sendChat(space, chat.id, text, reading.signal)
+      run.answer = reply.answer
+      run.status = '已完成'
+      run.events.push({ title: '模型已回复', body: reply.model, data: { 资料路径: reply.document } })
+      return
+    }
     const context = await currentContext(space)
     if (reading.signal.aborted || space !== workspace.value || chat !== session.value) {
       run.status = '已停止'
@@ -135,9 +145,10 @@ async function submit(message = prompt.value, plan = false) {
     }
     run.prefix = prefix
   } catch (error) {
-    run.status = '未执行'
-    run.answer = error instanceof Error ? error.message : '工作区读取失败。'
-    run.events.push({ title: '目录不可用', body: run.answer })
+    run.status = reading.signal.aborted ? '已停止' : '未执行'
+    run.answer = reading.signal.aborted ? '本次对话已停止等待。'
+      : error instanceof Error ? error.message : '请求失败，请重试。'
+    run.events.push({ title: chatMode ? '后端对话未完成' : '目录不可用', body: run.answer })
     return
   } finally {
     active.value = undefined
@@ -275,7 +286,7 @@ function enter(event: KeyboardEvent) {
       </div>
       <div class="side-bottom">
         <button class="nav-btn" :disabled="!!active" @click="config?.open()"><Icon name="config" />配置台</button>
-        <div class="profile"><i>FX</i><div><b>智能体开发练习</b><small>{{ apiMode ? '银行报价接口' : '本地演练 · 模拟数据' }}</small></div></div>
+        <div class="profile"><i>FX</i><div><b>智能体开发练习</b><small>{{ chatMode ? '后端对话 · AgentScope' : apiMode ? '银行报价接口' : '本地演练 · 模拟数据' }}</small></div></div>
       </div>
     </aside>
 
@@ -301,7 +312,7 @@ function enter(event: KeyboardEvent) {
             <div class="hero"><HeroArt /><h1>今天查什么<br>汇率？</h1><p>用一句话查询本行挂牌价。打开运行追踪，查看每次查询的执行过程。</p></div>
             <div class="section-label">试试这些问法</div>
             <div class="examples">
-              <button v-for="example in examples" :key="example.title" class="example" @click="submit(example.text, example.plan)">
+              <button v-for="example in examples.filter(item => !chatMode || !item.plan)" :key="example.title" class="example" @click="submit(example.text, example.plan)">
                 <i>{{ example.icon }}</i><span><b>{{ example.title }}</b><small>{{ example.subtitle }}</small></span><Icon name="arrow" />
               </button>
             </div>
@@ -324,7 +335,7 @@ function enter(event: KeyboardEvent) {
                   </div>
                 </section>
                 <p v-if="run.answer" class="answer">{{ run.prefix ? run.prefix + ' · ' : '' }}{{ run.answer }}</p>
-                <div v-if="run.status === '运行中'" class="running" role="status">{{ run.calls ? '正在请求银行挂牌价…' : '正在读取工作区…' }}</div>
+                <div v-if="run.status === '运行中'" class="running" role="status">{{ chatMode ? '等待 AgentScope 回复…' : run.calls ? '正在请求银行挂牌价…' : '正在读取工作区…' }}</div>
                 <section v-if="run.quote" class="result" aria-label="牌价卡">
                   <div class="result-top">
                     <div class="result-caption"><span>{{ currencies[run.quote.baseCurrency] }} / 人民币</span><span class="badge" :class="{ warn: run.quote.status === 'stale' }">{{ run.quote.status === 'stale' ? '上期报价' : (apiMode ? '银行挂牌价' : '模拟挂牌') }}</span></div>
@@ -344,18 +355,19 @@ function enter(event: KeyboardEvent) {
           <label for="prompt" class="sr">请输入消息</label>
           <textarea id="prompt" ref="input" v-model="prompt" rows="2" maxlength="2000" placeholder="输入你的问题，例如：现在美元现汇卖出多少钱？" @keydown.enter="enter" />
           <div class="composer-tools">
-            <select v-model="session.model" class="bar-btn" aria-label="会话模型" :disabled="!!active" @change="invalidate">
+            <span v-if="chatMode" class="bar-btn">后端模型 · AgentScope</span>
+            <select v-else v-model="session.model" class="bar-btn" aria-label="会话模型" :disabled="!!active" @change="invalidate">
               <option v-for="model in workspace.models" :key="model.id" :value="model.id">{{ model.name }}</option>
             </select>
-            <select v-model="session.manualSkill" class="bar-btn" aria-label="Skill 选用方式" :disabled="!!active || !workspace.skill.enabled" @change="invalidate">
+            <select v-if="!chatMode" v-model="session.manualSkill" class="bar-btn" aria-label="Skill 选用方式" :disabled="!!active || !workspace.skill.enabled" @change="invalidate">
               <option :value="false">{{ workspace.skill.enabled ? 'Skills 自动' : '无可用 Skill' }}</option>
               <option v-if="workspace.skill.enabled" :value="true">指定 {{ workspace.skill.name }}</option>
             </select>
-            <button class="bar-btn" type="button" :aria-pressed="session.plan" :disabled="!!active" @click="invalidate(); session.plan = !session.plan"><Icon name="plan" />计划模式</button>
+            <button v-if="!chatMode" class="bar-btn" type="button" :aria-pressed="session.plan" :disabled="!!active" @click="invalidate(); session.plan = !session.plan"><Icon name="plan" />计划模式</button>
             <button class="send" type="submit" :aria-label="active ? '停止生成' : '发送消息'" :disabled="!active && !prompt.trim()"><Icon :name="active ? 'stop' : 'send'" /></button>
           </div>
         </form>
-        <div class="footer-note">{{ apiMode ? '实际成交价以银行交易系统为准' : '模拟牌价仅用于展示查询流程' }}</div>
+        <div class="footer-note">{{ chatMode ? '当前对话使用后端配置的模型' : apiMode ? '实际成交价以银行交易系统为准' : '模拟牌价仅用于展示查询流程' }}</div>
       </footer>
     </main>
 
