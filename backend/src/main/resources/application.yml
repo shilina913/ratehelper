@@ -5,3 +5,6 @@ spring:
 server:
   address: 127.0.0.1
   port: 8080
+
+ratehelper:
+  root: ${RATEHELPER_WORKSPACE_ROOT:${user.home}/RateHelper/workspaces}

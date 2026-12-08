@@ -12,3 +12,6 @@ dialog{color:var(--ink);background:var(--paper);border:1px solid #cbdacd;border-
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
 
 .config-feedback { white-space: pre-wrap; }
+.panel .field textarea { width: 100%; resize: vertical; line-height: 1.6; }
+.panel .field + .card-actions, .panel .card-actions + .field { margin-top: 12px; }
+.panel p, .panel pre { overflow-wrap: anywhere; }

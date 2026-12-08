@@ -3,7 +3,8 @@ import { computed, ref } from 'vue'
 import Icon from './Icon.vue'
 import { demoQuote, interpret, toQuery, type Currency, type RateType } from './agent'
 import { currencies, labels } from './agent'
-import { lab, newWorkspace, type Session, type Workspace } from './lab'
+import DirectoryPanel from './DirectoryPanel.vue'
+import { type Session, type Workspace } from './lab'
 import { readSkillZip } from './skill'
 
 const props = defineProps<{ workspace: Workspace; session: Session; compact: () => string }>()
@@ -11,6 +12,7 @@ const emit = defineEmits<{ workspace: [id: string]; session: [id: number]; chang
 const tabs = { workspace: 'Workspace', skill: 'Skills', plugin: 'API 插件', model: '模型', context: '上下文', review: '回放评测' }
 type Tab = keyof typeof tabs
 const tab = ref<Tab>('workspace')
+const showDirectory = ref(false)
 const dialog = ref<HTMLDialogElement>()
 const loadFeedback = ref('')
 const loading = ref(false)
@@ -38,42 +40,18 @@ function selectTab(value: Tab) {
 }
 
 function open(value: Tab = 'workspace') {
+  showDirectory.value = true
   selectTab(value)
   if (!dialog.value?.open) dialog.value?.showModal()
 }
 
 function close() {
   key.value = ''
+  showDirectory.value = false
   dialog.value?.close()
 }
 
 defineExpose({ open })
-
-async function addDirectory(event: Event) {
-  const element = event.target as HTMLInputElement
-  const files = Array.from(element.files ?? [])
-  element.value = ''
-  const first = files[0]?.webkitRelativePath
-  const name = first?.split('/')[0]
-  const agent = files.find(file => file.webkitRelativePath === name + '/Agent.md')
-  if (!name || !agent || agent.size > 64 * 1024 || files.length > 500) {
-    loadFeedback.value = '请选择根目录含 Agent.md 的文件夹。目录最多 500 个文件，Agent.md 最大 64 KB。'
-    return
-  }
-  try {
-    const instructions = (await agent.text()).trim()
-    if (!instructions) throw new Error('Agent.md 为空。')
-    if (!dialog.value?.open || tab.value !== 'workspace') return
-    const workspace = newWorkspace('dir-' + (++lab.next), name, ++lab.next)
-    workspace.instructions = instructions
-    workspace.files = files.map(file => file.webkitRelativePath.slice(name.length + 1)).sort()
-    lab.workspaces.push(workspace)
-    emit('workspace', workspace.id)
-    loadFeedback.value = '已添加目录并读取 Agent.md。'
-  } catch (error) {
-    loadFeedback.value = error instanceof Error ? error.message : '无法读取目录。'
-  }
-}
 
 async function uploadSkill(event: Event) {
   const input = event.target as HTMLInputElement
@@ -142,22 +120,14 @@ async function review() {
 </script>
 
 <template>
-  <dialog ref="dialog" aria-labelledby="config-title" @close="key = ''">
+  <dialog ref="dialog" aria-labelledby="config-title" @close="key = ''; showDirectory = false">
     <div class="dialog-top"><h2 id="config-title">Harness 配置台</h2><button class="ghost" aria-label="关闭配置" @click="close"><Icon name="close" /></button></div>
     <div class="tabs">
       <button v-for="(label, name) in tabs" :key="name" :aria-current="tab === name" @click="selectTab(name)">{{ label }}</button>
     </div>
     <div class="panel">
       <template v-if="tab === 'workspace'">
-        <h3>选择工作目录</h3>
-        <p>各工作区分别保存会话和配置。选择本地目录后读取根目录的 Agent.md。</p>
-        <div class="fields">
-          <label class="field">当前工作区<select :value="workspace.id" @change="emit('workspace', ($event.target as HTMLSelectElement).value); loadFeedback = ''">
-            <option v-for="space in lab.workspaces" :key="space.id" :value="space.id">{{ space.name }}</option>
-          </select></label>
-          <label class="field">添加本地目录<input type="file" webkitdirectory multiple @change="addDirectory" /></label>
-        </div>
-        <details class="file-summary"><summary>查看 Agent.md 和文件清单（{{ workspace.files.length }}）</summary><pre>{{ workspace.files.join('\n') }}</pre><pre>{{ workspace.instructions }}</pre></details>
+        <DirectoryPanel v-if="showDirectory" :workspace="workspace" @select="emit('workspace', $event)" @changed="emit('changed')" />
         <div class="section-label">当前工作区的对话</div>
         <div class="history"><button v-for="chat in workspace.sessions" :key="chat.id" :class="{ active: chat.id === session.id }" @click="emit('session', chat.id); close()"><Icon name="chat" /><span>{{ chat.title }}</span></button></div>
         <div class="card-actions"><button class="primary" @click="emit('new-session'); close()">新建对话</button></div>

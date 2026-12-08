@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
+import { currentContext } from './workspaces'
 import HeroArt from './HeroArt.vue'
 import Icon from './Icon.vue'
 import ConfigPanel from './ConfigPanel.vue'
-import { clarification, currencies, delay, demoQuote, interpret, labels, requestQuote, toQuery } from './agent'
+import { clarification, currencies, demoQuote, interpret, labels, requestQuote, toQuery } from './agent'
 import { lab, newSession, storageKey, type Run } from './lab'
 
 const examples = [
@@ -31,8 +32,14 @@ const trace = computed(() => session.value.runs.find(run => run.id === traceId.v
 const usage = computed(() => session.value.usage)
 const timestamp = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'medium', timeStyle: 'medium' })
 
+const storageError = ref(false)
 watch(lab, () => {
-  try { localStorage.setItem(storageKey, JSON.stringify(lab)) } catch { /* The current session remains available in memory. */ }
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(lab))
+    storageError.value = false
+  } catch {
+    storageError.value = true
+  }
 }, { deep: true })
 
 function invalidate() {
@@ -86,7 +93,7 @@ function compact() {
   return message
 }
 
-function submit(message = prompt.value, plan = false) {
+async function submit(message = prompt.value, plan = false) {
   const text = message.trim()
   if (!text || active.value) return
   invalidate()
@@ -99,7 +106,43 @@ function submit(message = prompt.value, plan = false) {
   traceId.value = run.id
   chat.usage += Math.max(100, text.length * 5)
   if (workspace.value.autoCompact && chat.usage >= 2400) compact()
-  run.events.push({ title: '工作区上下文', body: workspace.value.name, data: { 'Agent.md': workspace.value.instructions } })
+  const space = workspace.value
+  const reading = new AbortController()
+  active.value = reading
+  scrollToLatest()
+  try {
+    const context = await currentContext(space)
+    if (reading.signal.aborted || space !== workspace.value || chat !== session.value) {
+      run.status = '已停止'
+      return
+    }
+    const prefix = context.instructions.match(/^回复前缀[：:] *(.{1,60})$/m)?.[1]?.trim()
+    run.events.push({ title: '工作区上下文', body: space.name,
+      data: { 'Agent.md': context.instructions, '回复前缀': prefix } })
+    if (/跨工作区|(?:另|其他|别的|上个|上一个|其它).{0,8}(?:工作区|目录)/.test(text)) {
+      run.status = '未执行'
+      run.answer = '只能查看当前工作区的记录。请切换到原工作区回看报价。'
+      run.events.push({ title: '工作区隔离', body: run.answer })
+      return
+    }
+    const document = text.match(/^(?:查看|读取|打开)\s*(.+?\.(?:md|txt))[。？]?$/i)?.[1]
+    if (document) {
+      run.status = '已完成'
+      run.answer = document === 'Agent.md' ? context.instructions :
+        Object.hasOwn(context.documents, document) ? context.documents[document] : '当前工作区没有这份资料。'
+      run.events.push({ title: '工作区资料', body: document })
+      return
+    }
+    run.prefix = prefix
+  } catch (error) {
+    run.status = '未执行'
+    run.answer = error instanceof Error ? error.message : '工作区读取失败。'
+    run.events.push({ title: '目录不可用', body: run.answer })
+    return
+  } finally {
+    active.value = undefined
+    scrollToLatest()
+  }
   const model = workspace.value.models.find(item => item.id === chat.model)!
   run.events.push({ title: '已选择演练模型', body: model.name })
   if (model.url !== 'mock://model' || !model.configured) {
@@ -237,6 +280,7 @@ function enter(event: KeyboardEvent) {
     </aside>
 
     <main class="main">
+      <div v-if="storageError" role="alert">浏览器存储空间不足，本次更改仅保留到刷新前。</div>
       <header class="top">
         <div class="top-left"><strong class="top-title">银行汇率助手</strong><span class="tag-sep">/</span><span class="top-workspace">{{ workspace.name }}</span>
           <select class="mobile-workspace" aria-label="当前工作区" :value="lab.selected" :disabled="!!active" @change="chooseWorkspace(($event.target as HTMLSelectElement).value)">
@@ -279,8 +323,8 @@ function enter(event: KeyboardEvent) {
                     </div>
                   </div>
                 </section>
-                <p v-if="run.answer" class="answer">{{ run.answer }}</p>
-                <div v-if="run.status === '运行中'" class="running" role="status">正在请求银行挂牌价…</div>
+                <p v-if="run.answer" class="answer">{{ run.prefix ? run.prefix + ' · ' : '' }}{{ run.answer }}</p>
+                <div v-if="run.status === '运行中'" class="running" role="status">{{ run.calls ? '正在请求银行挂牌价…' : '正在读取工作区…' }}</div>
                 <section v-if="run.quote" class="result" aria-label="牌价卡">
                   <div class="result-top">
                     <div class="result-caption"><span>{{ currencies[run.quote.baseCurrency] }} / 人民币</span><span class="badge" :class="{ warn: run.quote.status === 'stale' }">{{ run.quote.status === 'stale' ? '上期报价' : (apiMode ? '银行挂牌价' : '模拟挂牌') }}</span></div>

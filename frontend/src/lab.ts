@@ -3,6 +3,7 @@ import type { Conditions, Fixture, Query, Quote, RunEvent } from './agent'
 
 export interface Run {
   id: number
+  prefix?: string
   input: string
   status: string
   calls: number
@@ -24,6 +25,9 @@ export interface Session {
   summary: string
 }
 export interface Workspace {
+  path?: string
+  documents?: Record<string, string>
+  loadedAt?: number
   id: string
   name: string
   files: string[]
