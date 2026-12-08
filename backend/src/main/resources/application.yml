@@ -1,6 +1,10 @@
 spring:
   application:
     name: ratehelper-backend
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
 
 server:
   address: 127.0.0.1
@@ -9,6 +13,9 @@ server:
 ratehelper:
   root: ${RATEHELPER_WORKSPACE_ROOT:${user.home}/RateHelper/workspaces}
   chat:
+    enabled: ${RATEHELPER_MODEL_ENABLED:false}
     api-key: ${RATEHELPER_MODEL_API_KEY:}
     base-url: ${RATEHELPER_MODEL_BASE_URL:https://api.openai.com/v1}
     model: ${RATEHELPER_MODEL_NAME:}
+  bank:
+    quote-url: ${RATEHELPER_BANK_QUOTE_URL:}

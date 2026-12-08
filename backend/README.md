@@ -27,8 +27,10 @@ java -jar backend/target/ratehelper-backend-0.1.0-SNAPSHOT.jar
 
 ## AgentScope 对话
 
-设置后端环境变量 `RATEHELPER_MODEL_BASE_URL`（OpenAI 兼容服务的 API 基址，通常以 `/v1` 结尾）、`RATEHELPER_MODEL_NAME` 和 `RATEHELPER_MODEL_API_KEY`，然后启动 Spring Boot。密钥只由后端读取。前端以 `VITE_CHAT_MODE=agentscope` 启动后，发送消息调用 `POST /api/chat`。
+后端模型调用默认关闭。要开启，请设置 `RATEHELPER_MODEL_ENABLED=true` 及后端环境变量 `RATEHELPER_MODEL_BASE_URL`（OpenAI 兼容服务的 API 基址，通常以 `/v1` 结尾）、`RATEHELPER_MODEL_NAME` 和 `RATEHELPER_MODEL_API_KEY`，然后启动 Spring Boot。密钥只由后端读取。前端以 `VITE_CHAT_MODE=agentscope` 启动后，发送消息调用 `POST /api/chat`。
 
 后端为浏览器 HTTP 会话绑定工作区与对话 ID，并在内存里保存 AgentScope 会话上下文。每轮从磁盘重读当前本机目录的 Agent.md。用「查看 docs/说明.md」可以把指定文本交给模型。浏览器快照模式会发送当前快照的指令。服务重启或 HTTP 会话过期后，模型对话上下文从新一轮开始，浏览器仍保留已显示的历史。
 
-AgentScope 对话目前走配置的模型服务。银行报价与计划模式仍在原有演练链路。
+AgentScope 对话需要支持工具调用的模型。设置 `RATEHELPER_BANK_QUOTE_URL` 为银行挂牌价 HTTP 接口（完整路径，查询参数由服务端拼接），并在当前工作区启用银行插件。接口使用 [挂牌价响应契约](../frontend/README.md#spring-boot-接入)。汇率演练工作区默认启用，其他工作区默认停用。计划模式在本地演练链路中提供。
+
+AgentScope 模式下通过配置台上传 Skill ZIP，选择后发送消息。每个工作区有一个安装槽位，登记保存在工作区根目录的 `.ratehelper` 子目录下。手动停用清除选择，历史追踪仍保留使用记录。

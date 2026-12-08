@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { sendChat } from './chat'
+import { loadSettings, type WorkspaceSettings } from './remoteSkills'
 import { currentContext } from './workspaces'
 import HeroArt from './HeroArt.vue'
 import Icon from './Icon.vue'
@@ -43,6 +44,36 @@ watch(lab, () => {
     storageError.value = true
   }
 }, { deep: true })
+
+const workspaceSettings = ref<WorkspaceSettings>()
+const settingsError = ref('')
+let settingsVersion = 0
+
+function updateSettings(id: string, settings: WorkspaceSettings) {
+  const target = lab.workspaces.find(item => item.id === id)
+  for (const chat of target?.sessions ?? []) {
+    if (!settings.skill?.enabled || chat.remoteSkillId !== settings.skill.id) chat.remoteSkillId = undefined
+  }
+  if (workspace.value.id === id) {
+    settingsVersion++
+    workspaceSettings.value = settings
+    settingsError.value = ''
+  }
+}
+
+watch(workspace, async (space) => {
+  if (!chatMode) return
+  const version = ++settingsVersion
+  workspaceSettings.value = undefined
+  settingsError.value = ''
+  try {
+    const settings = await loadSettings(space)
+    if (version === settingsVersion) updateSettings(space.id, settings)
+  } catch (error) {
+    if (version === settingsVersion)
+      settingsError.value = error instanceof Error ? error.message : '工作区配置加载失败。'
+  }
+}, { immediate: true })
 
 function invalidate() {
   for (const run of session.value.runs) {
@@ -115,7 +146,15 @@ async function submit(message = prompt.value, plan = false) {
   try {
     if (chatMode) {
       run.events.push({ title: '后端对话', body: 'Spring Boot · AgentScope Java' })
-      const reply = await sendChat(space, chat.id, text, reading.signal)
+      const reply = await sendChat(space, chat.id, text, reading.signal, chat.remoteSkillId)
+      run.prefix = reply.prefix
+      if (reply.skill) run.events.push({ title: 'Skills 已加载', body: reply.skill.name, data: reply.skill })
+      run.bankQuotes = reply.lookups.flatMap(result => result.quote ? [result.quote] : [])
+      run.calls = reply.lookups.filter(result => result.requested).length
+      for (const result of reply.lookups) {
+        run.events.push({ title: result.requested ? '银行插件结果' : '银行插件校验',
+          body: result.status, data: result })
+      }
       run.answer = reply.answer
       run.status = '已完成'
       run.events.push({ title: '模型已回复', body: reply.model, data: { 资料路径: reply.document } })
@@ -336,12 +375,12 @@ function enter(event: KeyboardEvent) {
                 </section>
                 <p v-if="run.answer" class="answer">{{ run.prefix ? run.prefix + ' · ' : '' }}{{ run.answer }}</p>
                 <div v-if="run.status === '运行中'" class="running" role="status">{{ chatMode ? '等待 AgentScope 回复…' : run.calls ? '正在请求银行挂牌价…' : '正在读取工作区…' }}</div>
-                <section v-if="run.quote" class="result" aria-label="牌价卡">
+                <section v-for="quote in run.bankQuotes ?? (run.quote ? [run.quote] : [])" :key="quote.baseCurrency + quote.rateType" class="result" aria-label="牌价卡">
                   <div class="result-top">
-                    <div class="result-caption"><span>{{ currencies[run.quote.baseCurrency] }} / 人民币</span><span class="badge" :class="{ warn: run.quote.status === 'stale' }">{{ run.quote.status === 'stale' ? '上期报价' : (apiMode ? '银行挂牌价' : '模拟挂牌') }}</span></div>
-                    <div class="rate-row"><span>{{ labels[run.quote.rateType] }}</span><b>{{ run.quote.unit }} {{ run.quote.baseCurrency }} = {{ run.quote.price }} CNY</b></div>
+                    <div class="result-caption"><span>{{ currencies[quote.baseCurrency] }} / 人民币</span><span class="badge" :class="{ warn: quote.status === 'stale' }">{{ quote.status === 'stale' ? '上期报价' : (chatMode || apiMode ? '银行挂牌价' : '模拟挂牌') }}</span></div>
+                    <div class="rate-row"><span>{{ labels[quote.rateType] }}</span><b>{{ quote.unit }} {{ quote.baseCurrency }} = {{ quote.price }} CNY</b></div>
                   </div>
-                  <footer>{{ run.quote.source }} · 发布时间 {{ timestamp.format(new Date(run.quote.publishedAt)) }}（北京时间）</footer>
+                  <footer>{{ quote.source }} · 发布时间 {{ timestamp.format(new Date(quote.publishedAt)) }}（北京时间）</footer>
                 </section>
                 <button class="text-btn" @click="traceId = run.id; traceOpen = true">查看本次运行</button>
               </div>
@@ -359,7 +398,13 @@ function enter(event: KeyboardEvent) {
             <select v-else v-model="session.model" class="bar-btn" aria-label="会话模型" :disabled="!!active" @change="invalidate">
               <option v-for="model in workspace.models" :key="model.id" :value="model.id">{{ model.name }}</option>
             </select>
-            <select v-if="!chatMode" v-model="session.manualSkill" class="bar-btn" aria-label="Skill 选用方式" :disabled="!!active || !workspace.skill.enabled" @change="invalidate">
+            <select v-if="chatMode" :value="session.remoteSkillId ?? ''" class="bar-btn" aria-label="Skill 选用方式"
+              :disabled="!!active || !workspaceSettings?.skill?.enabled"
+              @change="session.remoteSkillId = ($event.target as HTMLSelectElement).value || undefined">
+              <option value="">{{ workspaceSettings?.skill?.enabled ? '不选用 Skill' : '无可用 Skill' }}</option>
+              <option v-if="workspaceSettings?.skill?.enabled" :value="workspaceSettings.skill.id">指定 {{ workspaceSettings.skill.name }}</option>
+            </select>
+            <select v-else v-model="session.manualSkill" class="bar-btn" aria-label="Skill 选用方式" :disabled="!!active || !workspace.skill.enabled" @change="invalidate">
               <option :value="false">{{ workspace.skill.enabled ? 'Skills 自动' : '无可用 Skill' }}</option>
               <option v-if="workspace.skill.enabled" :value="true">指定 {{ workspace.skill.name }}</option>
             </select>
@@ -375,7 +420,7 @@ function enter(event: KeyboardEvent) {
       <div class="trace-head"><div><small>RUN INSPECTOR</small><h2>运行追踪</h2></div><button class="ghost tiny" aria-label="关闭运行追踪" @click="traceOpen = false"><Icon name="close" /></button></div>
       <div class="trace-inner">
         <div class="metrics">
-          <div class="metric"><b>{{ trace?.calls ?? 0 }}</b><small>{{ apiMode ? '接口调用' : '模拟调用' }} · 本轮</small></div>
+          <div class="metric"><b>{{ trace?.calls ?? 0 }}</b><small>{{ chatMode || apiMode ? '接口调用' : '模拟调用' }} · 本轮</small></div>
           <div class="metric"><b>{{ usage.toLocaleString('zh-CN') }}</b><small>上下文用量 · 模拟</small></div>
         </div>
         <div class="meter" aria-hidden="true"><i :style="{ width: Math.min(100, usage / 32) + '%' }"></i></div>
@@ -392,6 +437,6 @@ function enter(event: KeyboardEvent) {
       </div>
     </aside>
   </div>
-  <ConfigPanel ref="config" :workspace="workspace" :session="session" :compact="compact"
+  <ConfigPanel ref="config" :workspace="workspace" :session="session" :compact="compact" :chat-mode="chatMode" :settings="workspaceSettings" :settings-error="settingsError" @settings="updateSettings"
     @workspace="chooseWorkspace" @session="chooseSession" @new-session="createSession" @changed="invalidate" />
 </template>

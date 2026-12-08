@@ -11,6 +11,7 @@ export interface Run {
   answer?: string
   query?: Query
   quote?: Quote
+  bankQuotes?: Quote[]
   planned?: boolean
 }
 export interface Session {
@@ -20,6 +21,7 @@ export interface Session {
   model: string
   plan: boolean
   manualSkill: boolean
+  remoteSkillId?: string
   conditions: Conditions
   usage: number
   summary: string

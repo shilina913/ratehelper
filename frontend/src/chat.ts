@@ -1,12 +1,16 @@
 import type { Workspace } from './lab'
+import type { Query, Quote } from './agent'
 
 interface ChatReply {
   answer: string
   model: string
   document?: string
+  skill?: { id: string; name: string }
+  prefix?: string
+  lookups: { query: Query; status: string; quote: Quote | null; requested: boolean }[]
 }
 
-export async function sendChat(workspace: Workspace, sessionId: number, message: string, signal: AbortSignal): Promise<ChatReply> {
+export async function sendChat(workspace: Workspace, sessionId: number, message: string, signal: AbortSignal, skillId?: string): Promise<ChatReply> {
   const response = await fetch('/api/chat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-RateHelper': 'workspace' },
@@ -16,6 +20,7 @@ export async function sendChat(workspace: Workspace, sessionId: number, message:
       path: workspace.path,
       sessionId,
       message,
+      skillId,
       instructions: workspace.path ? undefined : workspace.instructions,
     }),
   })

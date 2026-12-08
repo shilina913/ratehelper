@@ -6,9 +6,10 @@ import { currencies, labels } from './agent'
 import DirectoryPanel from './DirectoryPanel.vue'
 import { type Session, type Workspace } from './lab'
 import { readSkillZip } from './skill'
+import { setRemoteSetting, uploadRemoteSkill, type WorkspaceSettings } from './remoteSkills'
 
-const props = defineProps<{ workspace: Workspace; session: Session; compact: () => string }>()
-const emit = defineEmits<{ workspace: [id: string]; session: [id: number]; changed: []; 'new-session': [] }>()
+const props = defineProps<{ workspace: Workspace; session: Session; compact: () => string; chatMode: boolean; settings?: WorkspaceSettings; settingsError: string }>()
+const emit = defineEmits<{ workspace: [id: string]; session: [id: number]; changed: []; 'new-session': []; settings: [id: string, settings: WorkspaceSettings] }>()
 const tabs = { workspace: 'Workspace', skill: 'Skills', plugin: 'API 插件', model: '模型', context: '上下文', review: '回放评测' }
 type Tab = keyof typeof tabs
 const tab = ref<Tab>('workspace')
@@ -16,6 +17,8 @@ const showDirectory = ref(false)
 const dialog = ref<HTMLDialogElement>()
 const loadFeedback = ref('')
 const loading = ref(false)
+const savingSettings = ref(false)
+const shownSkill = computed(() => props.chatMode ? props.settings?.skill : props.workspace.skill)
 const draftPlugin = ref({ ...props.workspace.plugin })
 const draftModel = ref({ ...props.workspace.models[0]! })
 const key = ref('')
@@ -59,6 +62,10 @@ async function uploadSkill(event: Event) {
   input.value = ''
   if (!file) return
   const workspace = props.workspace
+  if (props.chatMode) {
+    await updateRemoteSettings(() => uploadRemoteSkill(workspace, file), '已安装 Skill。')
+    return
+  }
   try {
     const { name, body } = await readSkillZip(file)
     if (!dialog.value?.open || workspace !== props.workspace || tab.value !== 'skill') return
@@ -68,6 +75,48 @@ async function uploadSkill(event: Event) {
   } catch (error) {
     loadFeedback.value = error instanceof Error ? error.message : '无法读取 Skill ZIP。'
   }
+}
+
+async function updateRemoteSettings(change: () => Promise<WorkspaceSettings>, success: string) {
+  const workspace = props.workspace
+  savingSettings.value = true
+  loadFeedback.value = ''
+  try {
+    const settings = await change()
+    emit('settings', workspace.id, settings)
+    if (props.workspace === workspace) loadFeedback.value = success
+    return true
+  } catch (error) {
+    if (props.workspace === workspace)
+      loadFeedback.value = error instanceof Error ? error.message : '无法保存配置。'
+    return false
+  } finally {
+    savingSettings.value = false
+  }
+}
+
+async function toggleSkill(event: Event) {
+  const input = event.target as HTMLInputElement
+  const enabled = input.checked
+  if (!props.chatMode) {
+    props.workspace.skill.enabled = enabled
+    if (!enabled) props.session.manualSkill = false
+    emit('changed')
+    return
+  }
+  const skill = props.settings?.skill
+  if (skill) {
+    const saved = await updateRemoteSettings(() => setRemoteSetting(props.workspace, enabled, skill.id),
+      enabled ? '已启用 Skill。' : '已停用 Skill。')
+    if (!saved) input.checked = skill.enabled
+  }
+}
+
+async function toggleBank(event: Event) {
+  const input = event.target as HTMLInputElement
+  const enabled = input.checked
+  const saved = await updateRemoteSettings(() => setRemoteSetting(props.workspace, enabled), '已保存银行插件状态。')
+  if (!saved) input.checked = !enabled
 }
 
 function savePlugin() {
@@ -135,15 +184,26 @@ async function review() {
       <template v-else-if="tab === 'skill'">
         <h3>上传 Skill ZIP</h3>
         <p>ZIP 根目录或一级子目录须包含一份带名称、说明和正文的 SKILL.md。 <a href="./counter-fx-skill.zip" download="柜面汇率Skill.zip">下载样例 ZIP</a></p>
-        <label class="field">选择 Skill ZIP<input type="file" accept=".zip,application/zip" @change="uploadSkill" /></label>
-        <template v-if="workspace.skill.name">
-          <details class="file-summary"><summary>{{ workspace.skill.name }}</summary><pre>{{ workspace.skill.content || '查询前核对币种、牌价类型、报价单位和发布时间。' }}</pre></details>
-          <label class="check"><input v-model="workspace.skill.enabled" type="checkbox" @change="emit('changed')" />在当前工作区启用</label>
+        <label class="field">选择 Skill ZIP<input type="file" accept=".zip,application/zip" :disabled="savingSettings" @change="uploadSkill" /></label>
+        <p v-if="chatMode && settingsError" role="alert">{{ settingsError }}</p>
+        <template v-if="shownSkill?.name">
+          <details class="file-summary"><summary>{{ shownSkill.name }}</summary><pre>{{ shownSkill.content || '查询前核对币种、牌价类型、报价单位和发布时间。' }}</pre></details>
+          <label class="check"><input :checked="shownSkill.enabled" type="checkbox" :disabled="savingSettings" @change="toggleSkill" />在当前工作区启用</label>
         </template>
         <p v-else>当前工作区还没有 Skill。</p>
       </template>
       <template v-else-if="tab === 'plugin'">
         <h3>配置 API 插件</h3>
+        <template v-if="chatMode">
+          <p>接口地址由 Spring Boot 的 RATEHELPER_BANK_QUOTE_URL 配置。</p>
+          <p v-if="settingsError" role="alert">{{ settingsError }}</p>
+          <label class="check">
+            <input type="checkbox" :checked="settings?.bankEnabled" :disabled="savingSettings || !settings"
+              @change="toggleBank" />
+            在当前工作区启用此插件
+          </label>
+        </template>
+        <template v-else>
         <p>试调使用本地样例，可查看请求参数与响应。</p>
         <label class="check"><input v-model="draftPlugin.enabled" type="checkbox" />在当前工作区启用</label>
         <div class="fields">
@@ -157,6 +217,7 @@ async function review() {
         </div>
         <details class="file-summary"><summary>查看接口字段</summary><pre>{{ fields }}</pre></details>
         <div class="card-actions"><button class="primary" @click="savePlugin">保存插件</button><button class="ghost" :disabled="loading" @click="trial">{{ loading ? '试调中…' : '模拟试调' }}</button></div>
+        </template>
       </template>
       <template v-else-if="tab === 'model'">
         <h3>配置模型</h3><p>演练支持测试地址 mock://model。测试 Key 仅记录填写状态。</p>
