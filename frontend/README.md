@@ -54,3 +54,5 @@ GET /api/quotes?baseCurrency=JPY&quoteCurrency=CNY&rateType=CASH_SELL
 在 AgentScope 模式下，通过配置台的 Skills 页上传样例 ZIP，再在输入区手动指定。查价须在后端配置 `RATEHELPER_BANK_QUOTE_URL` 并启用当前工作区的银行插件。
 
 配置台的模型页支持默认和备用两个配置。测试连接成功后保存，再点「设为当前模型」。运行追踪会显示实际使用的模型名称和槽位。本地演练继续提供模拟连接，AgentScope 模式则调用已开启的后端模型服务。
+
+API 插件页现在支持在 AgentScope 模式编辑真实接口和字段定义。先填写地址，保留或调整输入输出 JSON，选择日元、现钞卖出进行试调。试调成功后保存，再在聊天中查询。错误映射可在试调或运行追踪中查看银行返回和缺失字段。停用后须点保存才能作用于下一轮。原本地演练表单继续使用模拟数据。

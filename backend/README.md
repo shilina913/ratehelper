@@ -41,3 +41,11 @@ AgentScope 模式下通过配置台上传 Skill ZIP，选择后发送消息。�
 在 AgentScope 页面打开「配置台 → 模型」，编辑默认或备用配置，测试连接后保存。选择「设为当前模型」，同一会话下一轮会使用该配置。原有环境变量可提供默认模型。当前工作区文件位于 `~/RateHelper/workspaces/.ratehelper/model-config/<工作区ID>-<模型槽位>.json`，可用 `RATEHELPER_WORKSPACE_ROOT` 调整根目录。凭据文件依靠本机 POSIX 权限保护，目录权限为 700，文件权限为 600。输入留空可保留同一地址的 Key，更换地址需重新填写。
 
 连接测试和聊天受同一个 `RATEHELPER_MODEL_ENABLED` 开关控制，默认关闭。测试只向所配置的模型发一条短消息。浏览器只保存会话选中的模型 ID，模型列表和追踪不返回 API Key。
+
+### 配置银行 API 插件
+
+在 AgentScope 页的「配置台 → API 插件」填写完整 GET 接口地址、超时、输入输出定义。每个工作区保存一个插件。保存文件在工作区根目录 `.ratehelper/<工作区ID>-plugin.json`。有保存文件时，以页面配置为准。没有保存文件时兼容 `RATEHELPER_BANK_QUOTE_URL` 后备地址及原启用状态，页面显示来源。
+
+入参定义示例为 `"baseCurrency":{"path":"currencyCode","type":"string","required":true}`，表示把 USD 等币种值发到 currencyCode 查询参数。出参定义示例为 `"price":{"path":"/data/price","type":"string","required":true}`，表示从 JSON 的 data.price 读取价格。默认映射兼容已有响应契约。status、price、unit、publishedAt、source 必填，未挂牌状态只校验 status。可选的币种与牌价类型回显如存在则检查一致性。
+
+「试调当前配置」执行表单草稿并展示请求 URL、参数、HTTP 状态、响应和校验问题，且保留已保存配置。聊天读取保存的配置，每轮重新查询，停用时银行零请求。

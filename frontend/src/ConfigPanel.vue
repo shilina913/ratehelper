@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import Icon from './Icon.vue'
 import ModelPanel from './ModelPanel.vue'
+import PluginPanel from './PluginPanel.vue'
 import type { ModelInfo } from './remoteModels'
 import { demoQuote, interpret, toQuery, type Currency, type RateType } from './agent'
 import { currencies, labels } from './agent'
@@ -114,13 +115,6 @@ async function toggleSkill(event: Event) {
   }
 }
 
-async function toggleBank(event: Event) {
-  const input = event.target as HTMLInputElement
-  const enabled = input.checked
-  const saved = await updateRemoteSettings(() => setRemoteSetting(props.workspace, enabled), '已保存银行插件状态。')
-  if (!saved) input.checked = !enabled
-}
-
 function savePlugin() {
   const plugin = draftPlugin.value
   if (!plugin.name.trim() || !plugin.url.trim() || !Number.isInteger(plugin.timeout) || plugin.timeout < 100 || plugin.timeout > 10000) {
@@ -196,15 +190,7 @@ async function review() {
       </template>
       <template v-else-if="tab === 'plugin'">
         <h3>配置 API 插件</h3>
-        <template v-if="chatMode">
-          <p>接口地址由 Spring Boot 的 RATEHELPER_BANK_QUOTE_URL 配置。</p>
-          <p v-if="settingsError" role="alert">{{ settingsError }}</p>
-          <label class="check">
-            <input type="checkbox" :checked="settings?.bankEnabled" :disabled="savingSettings || !settings"
-              @change="toggleBank" />
-            在当前工作区启用此插件
-          </label>
-        </template>
+        <PluginPanel v-if="chatMode && showDirectory" :key="workspace.id" :workspace="workspace" @changed="emit('changed')" />
         <template v-else>
         <p>试调使用本地样例，可查看请求参数与响应。</p>
         <label class="check"><input v-model="draftPlugin.enabled" type="checkbox" />在当前工作区启用</label>

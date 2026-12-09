@@ -39,13 +39,15 @@ public class ChatController {
     private final WorkspaceController workspaces;
     private final WorkspaceSkills skills;
     private final BankQuoteTool bank;
+    private final PluginController plugins;
     private final ModelController models;
 
-    public ChatController(WorkspaceController workspaces, WorkspaceSkills skills, BankQuoteTool bank, ModelController models) {
+    public ChatController(WorkspaceController workspaces, WorkspaceSkills skills, BankQuoteTool bank, ModelController models, PluginController plugins) {
         this.workspaces = workspaces;
         this.skills = skills;
         this.bank = bank;
         this.models = models;
+        this.plugins = plugins;
     }
 
     @PostMapping
@@ -99,7 +101,7 @@ public class ChatController {
         String message = turn.message();
         if (document != null) message += "\n\n当前目录中的资料 " + document + "\n" + contents;
 
-        var bankTurn = bank.new Turn(settings.bankEnabled());
+        var bankTurn = bank.new Turn(plugins.configuration(conversation.workspace()));
         var toolkit = new Toolkit();
         toolkit.registerTool(bankTurn);
         var agent = ReActAgent.builder().name("ratehelper").sysPrompt(prompt)

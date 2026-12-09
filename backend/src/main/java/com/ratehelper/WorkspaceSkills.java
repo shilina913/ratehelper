@@ -38,15 +38,17 @@ public class WorkspaceSkills {
     private final Path directory;
     private final ObjectMapper mapper;
     private final WorkspaceController workspaces;
+    private final org.springframework.beans.factory.ObjectProvider<PluginController> plugins;
 
     public WorkspaceSkills(@Value("${ratehelper.root}") String root, ObjectMapper mapper,
-                           WorkspaceController workspaces) throws IOException {
+                           WorkspaceController workspaces, org.springframework.beans.factory.ObjectProvider<PluginController> plugins) throws IOException {
         this.directory = Path.of(root).toRealPath().resolve(".ratehelper");
         Files.createDirectories(directory);
         if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS))
             throw new IOException("Invalid settings directory");
         this.mapper = mapper;
         this.workspaces = workspaces;
+        this.plugins = plugins;
     }
 
     static boolean validWorkspace(String id) {
@@ -113,10 +115,13 @@ public class WorkspaceSkills {
     }
 
     @PutMapping("/bank")
-    synchronized Settings bank(@PathVariable String workspaceId, @RequestParam(required = false) String path,
+    Settings bank(@PathVariable String workspaceId, @RequestParam(required = false) String path,
                                @RequestBody Toggle toggle) throws IOException {
         checkDirectory(workspaceId, path);
-        return write(workspaceId, new Settings(settings(workspaceId).skill(), toggle.enabled()));
+        plugins.getObject().toggleExisting(workspaceId, toggle.enabled());
+        synchronized (this) {
+            return write(workspaceId, new Settings(settings(workspaceId).skill(), toggle.enabled()));
+        }
     }
 
     private Skill readSkill(MultipartFile upload) throws IOException {
